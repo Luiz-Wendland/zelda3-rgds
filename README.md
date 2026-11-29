@@ -30,13 +30,17 @@
 | :---: | :---: |
 | ![Gameplay](docs/screenshots/gameplay.png) | ![Map](docs/screenshots/map.png) |
 
-Both screens are captured from the same moment.
+Both screens were captured together on an RG DS Plus running Banana OS.
 
 ## Screenshots
 
 | Gear | Items | Dungeon |
 | :---: | :---: | :---: |
 | ![Gear](docs/screenshots/gear.png) | ![Items](docs/screenshots/items.png) | ![Dungeon](docs/screenshots/dungeon.png) |
+
+| Settings | Button remapping |
+| :---: | :---: |
+| ![Settings](docs/screenshots/settings.png) | ![Button remapping with Turbo on R2](docs/screenshots/remap.png) |
 
 ## Compatibility
 
