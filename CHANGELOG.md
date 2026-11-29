@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.0.0 (2026-11-29)
+## v1.0.1 (2026-11-29)
 
 - Use the 4:3 game view on the RG DS Plus. The widescreen setting has been removed, and legacy aspect-ratio overrides are ignored.
 - Remap Turbo alongside the 12 game controls. The recommended INI binds Turbo to R2, and the remap panel shows the fixed F + Start exit shortcut.
