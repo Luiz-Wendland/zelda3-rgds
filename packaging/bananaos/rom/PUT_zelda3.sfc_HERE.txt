@@ -1,0 +1,6 @@
+Place your legally obtained US SNES ROM of The Legend of Zelda: A Link to the Past here as:
+
+  zelda3.sfc
+
+On launch, Zelda3.sh will use assets/zelda3_assets.bps (or an existing zelda3_assets.dat) to load the game assets.
+No ROM or copyrighted assets are included in this release.
