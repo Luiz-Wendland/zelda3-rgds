@@ -43,15 +43,11 @@ void SS_ReadSram(uint8 *out, int n) {
   memcpy(out, g_ram + 0xF300, n);
 }
 
-// Maps a hud item id to an inventory grid slot (1..20, 0 = none).
+// The bottom screen uses canonical item order, independent of the top menu.
 static int SS_ItemToSlot(uint8 item) {
-  if (item >= 21) return 16;  // Bottle1..4 -> the bottle cell
-  if (item == 0 || item > 20) return 0;
-  if (hud_inventory_order[0] != 0) {
-    for (int i = 0; i < 20; i++)
-      if (hud_inventory_order[i] == item) return i + 1;
-  }
-  return item;
+  if (item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
+    return kHudItem_BottleOld;
+  return item <= 20 ? item : 0;
 }
 
 // The equipped Y-item as an inventory grid slot (1..20, 0 = none).
@@ -523,11 +519,11 @@ bool SS_RenderMapIcons(int palace, uint32 *px) {
 // Requested from the UI thread; applied on the game thread at frame start.
 static volatile int g_pending_equip_slot;
 static volatile int g_pending_assign_x_slot;
-static volatile int g_pending_widescreen = -1;
 static volatile int g_pending_crt_filter = -1;
 static volatile int g_pending_hide_hud = -1;
 static volatile int g_pending_controls_set;
-static uint8 g_pending_controls[12];
+static uint8 g_pending_controls[kGamepadControlCount];
+static int g_pending_turbo_button;
 static volatile int g_pending_saveload;  // 0 idle, 1 save, 2 load
 // Save-state slot picker: kSaveLoad_Save/kSaveLoad_Load, -1 when idle.
 static volatile int g_pending_state_cmd = -1;
@@ -550,14 +546,6 @@ void SS_EquipSlot(int slot) {
 void SS_AssignSlotX(int slot) {
   if (slot >= 1 && slot <= 20)
     g_pending_assign_x_slot = slot;
-}
-
-void SS_SetWidescreen(bool on) { g_pending_widescreen = on ? 1 : 0; }
-
-bool SS_IsWidescreen(void) {
-  int pending = g_pending_widescreen;
-  if (pending >= 0) return pending != 0;
-  return g_zenv.ppu && g_zenv.ppu->extraLeftRight != 0;
 }
 
 void SS_SetCrtFilter(bool on) { g_pending_crt_filter = on ? 1 : 0; }
@@ -622,8 +610,7 @@ static uint32 g_ss_thumb[kSsThumbW * kSsThumbH];
 // renderer's buffer costs nothing on a normal frame.
 void SecondScreen_CaptureFrameHook(const uint8 *px, int pitch, int width, int height) {
   if (g_ss_thumb_state != 1 || !px || width <= 0 || height <= 0) return;
-  // Widescreen frames carry extra side space; take the centered 8:7 window so
-  // the thumbnail always has the shape of the normal 256x224 picture.
+  // Keep the thumbnail in the native SNES picture's 8:7 pixel ratio.
   int cw = height * kSsThumbW / kSsThumbH;
   if (cw > width) cw = width;
   int x0 = (width - cw) / 2;
@@ -655,19 +642,26 @@ int SS_GetCapturedButton(void) {
   return b;
 }
 
-// Fills out (12 ints) with the gamepad button bound to each joypad command
-// (Up, Down, Left, Right, Select, Start, A, B, X, Y, L, R); -1 = unbound.
-void SS_GetGamepadControls(int *out) {
-  uint8 btns[12];
-  GamepadMap_GetControls(btns);
-  for (int i = 0; i < 12; i++)
-    out[i] = btns[i] == 0xff ? -1 : btns[i];
+// The 12 SNES controls and the plain turbo shortcut. A value of -1 is unbound.
+void SS_GetGamepadBindings(int *out) {
+  uint8 buttons[kGamepadControlCount];
+  GamepadMap_GetControls(buttons);
+  if (g_pending_controls_set & kGamepadUpdateControls)
+    memcpy(buttons, g_pending_controls, sizeof(buttons));
+  for (int i = 0; i < kGamepadControlCount; i++)
+    out[i] = buttons[i] == 0xff ? -1 : buttons[i];
+  out[kGamepadBindingTurbo] = (g_pending_controls_set & kGamepadUpdateTurbo)
+      ? g_pending_turbo_button : GamepadMap_GetTurboButton();
 }
 
-void SS_SetGamepadControls(const int *in) {
-  for (int i = 0; i < 12; i++)
-    g_pending_controls[i] = (in[i] >= 0 && in[i] < kGamepadBtn_Count) ? (uint8)in[i] : 0xff;
-  g_pending_controls_set = 1;
+void SS_SetGamepadBindings(const int *in, unsigned updates) {
+  if (updates & kGamepadUpdateControls) {
+    for (int i = 0; i < kGamepadControlCount; i++)
+      g_pending_controls[i] = (in[i] >= 0 && in[i] < kGamepadBtn_Count) ? (uint8)in[i] : 0xff;
+  }
+  if (updates & kGamepadUpdateTurbo)
+    g_pending_turbo_button = in[kGamepadBindingTurbo];
+  g_pending_controls_set |= updates;
 }
 
 // Called from the main loop right before ZeldaRunFrame (game thread).
@@ -683,12 +677,6 @@ void SecondScreen_RunFrameHook(void) {
     g_ss_outdoor_pos[1] = link_y_coord;
     g_ss_outdoor_pos[2] = overworld_screen_index;
     g_ss_has_outdoor = true;
-  }
-  int ws = g_pending_widescreen;
-  if (ws >= 0) {
-    g_pending_widescreen = -1;
-    extern void ZeldaSetWidescreen(bool enable);
-    ZeldaSetWidescreen(ws != 0);
   }
   int crt = g_pending_crt_filter;
   if (crt >= 0) {
@@ -706,10 +694,12 @@ void SecondScreen_RunFrameHook(void) {
         Hud_Rebuild();
     }
   }
-  if (g_pending_controls_set) {
-    g_pending_controls_set = 0;
+  unsigned binding_updates = g_pending_controls_set;
+  g_pending_controls_set = 0;
+  if (binding_updates & kGamepadUpdateControls)
     GamepadMap_SetControls(g_pending_controls);
-  }
+  if (binding_updates & kGamepadUpdateTurbo)
+    GamepadMap_SetTurboButton(g_pending_turbo_button);
   int state_cmd = g_pending_state_cmd;
   if (state_cmd >= 0) {
     int which = g_pending_state_slot;
@@ -758,7 +748,7 @@ void SecondScreen_RunFrameHook(void) {
   if (slot) {
     g_pending_equip_slot = 0;
     if (in_gameplay) {
-      hud_cur_item = hud_inventory_order[0] ? hud_inventory_order[slot - 1] : (uint8)slot;
+      hud_cur_item = (uint8)slot;
       Hud_RefreshIcon();
     }
   }
@@ -766,7 +756,7 @@ void SecondScreen_RunFrameHook(void) {
   if (slot) {
     g_pending_assign_x_slot = 0;
     if (in_gameplay && (enhanced_features0 & kFeatures0_SwitchLR)) {
-      hud_cur_item_x = hud_inventory_order[0] ? hud_inventory_order[slot - 1] : (uint8)slot;
+      hud_cur_item_x = (uint8)slot;
       Hud_RefreshIcon();
     }
   }

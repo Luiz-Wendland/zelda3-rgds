@@ -10,6 +10,7 @@
 // systems that route windows by title. Software renderer so it can't fight
 // the game's GL context.
 #include <SDL.h>
+#include <errno.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../config.h"
 #include "../../types.h"                 // uint8/uint16 for the tables header
 #include "../../second_screen_tables.h"  // kIconCount/kIconCols/kGlyphCount/kGlyphCols
 #include "ss_sheets.h"             // generated cell indices for icons/glyphs/letters
@@ -45,16 +47,14 @@ int  SS_GetDungeonLayout(int palace, uint8_t *out, int cap);
 bool SS_RenderDungeonFloor(int palace, int floorIdx, uint32_t *px);
 bool SS_RenderMapIcons(int palace, uint32_t *px);
 void SS_EquipSlot(int slot);
-void SS_SetWidescreen(bool on);
-bool SS_IsWidescreen(void);
 void SS_SetCrtFilter(bool on);
 bool SS_IsCrtFilter(void);
 void SS_SetHudHidden(bool hide);
 bool SS_IsHudHidden(void);
 void SS_ArmButtonCapture(bool arm);
 int  SS_GetCapturedButton(void);
-void SS_GetGamepadControls(int *out12);
-void SS_SetGamepadControls(const int *in12);
+void SS_GetGamepadBindings(int *out);
+void SS_SetGamepadBindings(const int *in, unsigned updates);
 
 // palette taken from the SNES menu: deep navy field, pale blue-grey chrome,
 // white text, gold only for the current selection.
@@ -78,6 +78,7 @@ enum {
 
 enum { TAB_MAP, TAB_ITEMS, TAB_GEAR, TAB_SETTINGS };
 enum { MODE_GAME, MODE_TITLE, MODE_CINEMA };
+enum { SETTING_REMAP, SETTING_HIDE_HUD, SETTING_CRT, SETTINGS_COUNT };
 
 typedef struct { float x, y, w, h; } RectFS;
 
@@ -114,18 +115,13 @@ static const int kDungeonBossPos[14] = {   // x<<8|y of the skull inside its roo
 static const int kDotPalette[4] = {0, 1, 2, 1};  // marker blink cycle (kDungMap_Tab38)
 
 // joypad command names + gamepad button names, in the game's orders
-static const char *const kPadCmdNames[12] = {
-  "UP", "DOWN", "LEFT", "RIGHT", "SELECT", "START", "A", "B", "X", "Y", "L", "R",
+static const char *const kPadCmdNames[kGamepadBindingCount] = {
+  "UP", "DOWN", "LEFT", "RIGHT", "SELECT", "START", "A", "B", "X", "Y", "L", "R", "TURBO",
 };
-static const char *const kPadButtonLabel[17] = {
-  "A", "B", "X", "Y", "BACK", "GUIDE", "START", "L3", "R3",
+static const char *const kPadButtonLabel[kGamepadBtn_Count] = {
+  "A", "B", "X", "Y", "SELECT", "F", "START", "L3", "R3",
   "L1", "R1", "D UP", "D DOWN", "D LEFT", "D RIGHT", "L2", "R2",
 };
-static const char *const kPadButtonIni[17] = {
-  "A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3",
-  "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "L2", "R2",
-};
-
 // state
 static SDL_Window   *ss_win;
 static SDL_Renderer *ss_r;
@@ -155,6 +151,7 @@ static int  tab = TAB_MAP;
 static bool whole_map;
 static int  tap_flash_slot = -1;
 static uint32_t tap_flash_until;
+static int  view_floor_palace = -1;
 static int  view_floor_offset;
 static uint32_t view_floor_touched_at;
 
@@ -170,14 +167,15 @@ static bool ss_needs_rebuild;
 
 // touch rects recomputed every draw, used by the tap handler
 static RectFS map_area_r, tab_items_r, tab_gear_r, tab_map_r, tab_settings_r, y_ring_r;
-static RectFS settings_row_r[4], remap_row_r[12], remap_back_r;
+static RectFS zoom_r, settings_row_r[SETTINGS_COUNT], remap_row_r[kGamepadBindingCount], remap_back_r;
 
 // settings / remap state
 static bool remap_mode;
 static int  remap_arm = -1;         // row currently waiting for a button press
 static uint32_t remap_arm_at;
-static int  pad_controls[12];
+static int  pad_controls[kGamepadBindingCount];
 static bool hud_pref_applied;
+static uint32_t settings_save_error_at;
 static RectFS plaque_r[16];
 static int    plaque_floor[16], plaque_count;
 static float  grid_x, grid_y, grid_cell;
@@ -221,25 +219,35 @@ static void fill_rect(float x, float y, float w, float h, uint32_t c) {
   SDL_RenderFillRectF(ss_r, &r);
 }
 static void draw_frame(float x, float y, float w, float h, float t, uint32_t c) {
-  fill_rect(x, y, w, t, c);
-  fill_rect(x, y + h - t, w, t, c);
-  fill_rect(x, y, t, h, c);
-  fill_rect(x + w - t, y, t, h, c);
+  int left = (int)x, top = (int)y;
+  int width = (int)(x + w) - left, height = (int)(y + h) - top;
+  int thickness = SDL_clamp((int)t, 1, SDL_max(1, SDL_min(width, height)));
+  SDL_Rect edges[] = {
+    {left, top, width, thickness},
+    {left, top + height - thickness, width, thickness},
+    {left, top, thickness, height},
+    {left + width - thickness, top, thickness, height},
+  };
+  set_color(c);
+  SDL_RenderFillRects(ss_r, edges, SDL_arraysize(edges));
 }
 // rounded-rect fill; nested insets give rounded borders
 static void fill_round(float x, float y, float w, float h, float rad, uint32_t c) {
-  if (rad > w / 2) rad = w / 2;
-  if (rad > h / 2) rad = h / 2;
+  int left = (int)x, top = (int)y;
+  int width = (int)(x + w) - left, height = (int)(y + h) - top;
+  if (width <= 0 || height <= 0) return;
+  int radius = SDL_min((int)lroundf(rad), SDL_min(width, height) / 2);
   set_color(c);
-  SDL_FRect mid = {x, y + rad, w, h - 2 * rad};
-  SDL_RenderFillRectF(ss_r, &mid);
-  for (int i = 0; i < (int)rad; i++) {
-    float dy = rad - i;
-    float dx = rad - sqrtf(rad * rad - dy * dy);
-    SDL_FRect t = {x + dx, y + i, w - 2 * dx, 1};
-    SDL_FRect b = {x + dx, y + h - 1 - i, w - 2 * dx, 1};
-    SDL_RenderFillRectF(ss_r, &t);
-    SDL_RenderFillRectF(ss_r, &b);
+  SDL_Rect mid = {left, top + radius, width, height - 2 * radius};
+  SDL_RenderFillRect(ss_r, &mid);
+  for (int i = 0; i < radius; i++) {
+    float dy = radius - i - 0.5f;
+    int inset = (int)lroundf(radius - sqrtf(radius * radius - dy * dy));
+    SDL_Rect rows[] = {
+      {left + inset, top + i, width - 2 * inset, 1},
+      {left + inset, top + height - 1 - i, width - 2 * inset, 1},
+    };
+    SDL_RenderFillRects(ss_r, rows, SDL_arraysize(rows));
   }
 }
 static void fill_circle(float cx, float cy, float r, uint32_t c) {
@@ -285,6 +293,10 @@ static void draw_text(const char *s, float x, float y, float sc) {
     if (ch == ' ') { cx += 5 * sc; continue; }
     if (ch >= '0' && ch <= '9') draw_glyph(kDigitGlyph[ch - '0'], cx, y, sc);
     else if (ch >= 'A' && ch <= 'Z') draw_cell(tex_letters, kSS_LetterCell[ch - 'A'], 8, SS_LETTER_COLS, cx, y, sc);
+    else if (ch == '+') {
+      fill_rect(cx + sc, y + 3 * sc, 6 * sc, 2 * sc, COL(255, 255, 255));
+      fill_rect(cx + 3 * sc, y + sc, 2 * sc, 6 * sc, COL(255, 255, 255));
+    }
     cx += 8 * sc;
   }
 }
@@ -301,35 +313,37 @@ static void draw_number(int value, int digits, float x, float y, float s, bool y
 
 // Authentic ALttP inventory frame: the game's own corner/edge tiles, scaled by
 // whole pixels (never a fraction), with the dark navy interior.
-static void draw_box_px(RectFS r, float px) {
-  float t = 8 * px;
-  if (t * 2 > r.w || t * 2 > r.h) {
+static void draw_box_px(RectFS r, int px) {
+  int t = 8 * px;
+  int left = (int)r.x, top = (int)r.y;
+  int right = (int)(r.x + r.w), bottom = (int)(r.y + r.h);
+  int inner_w = right - left - 2 * t, inner_h = bottom - top - 2 * t;
+  if (!tex_box || inner_w <= 0 || inner_h <= 0) {
     fill_rect(r.x, r.y, r.w, r.h, COL_BOX);
     draw_frame(r.x, r.y, r.w, r.h, 2, COL_BOX_BORDER);
     return;
   }
-  if (!tex_box) {
-    fill_rect(r.x, r.y, r.w, r.h, COL_BOX);
-    draw_frame(r.x, r.y, r.w, r.h, 2, COL_BOX_BORDER);
-    return;
-  }
-  fill_rect(r.x + t, r.y + t, r.w - 2 * t, r.h - 2 * t, COL_BOX);
+  int inner_x = left + t, inner_y = top + t;
+  int right_edge = right - t, bottom_edge = bottom - t;
+  SDL_Rect interior = {inner_x, inner_y, inner_w, inner_h};
+  set_color(COL_BOX);
+  SDL_RenderFillRect(ss_r, &interior);
   SDL_Rect s[8] = {
     {0, 0, 8, 8}, {8, 0, 8, 8}, {16, 0, 8, 8},   // top row
     {0, 8, 8, 8}, {16, 8, 8, 8},                 // left/right
     {0, 16, 8, 8}, {8, 16, 8, 8}, {16, 16, 8, 8} // bottom row
   };
-  SDL_FRect d[8] = {
-    {r.x, r.y, t, t}, {r.x + t, r.y, r.w - 2 * t, t}, {r.x + r.w - t, r.y, t, t},
-    {r.x, r.y + t, t, r.h - 2 * t}, {r.x + r.w - t, r.y + t, t, r.h - 2 * t},
-    {r.x, r.y + r.h - t, t, t}, {r.x + t, r.y + r.h - t, r.w - 2 * t, t},
-    {r.x + r.w - t, r.y + r.h - t, t, t}
+  SDL_Rect d[8] = {
+    {left, top, t, t}, {inner_x, top, inner_w, t}, {right_edge, top, t, t},
+    {left, inner_y, t, inner_h}, {right_edge, inner_y, t, inner_h},
+    {left, bottom_edge, t, t}, {inner_x, bottom_edge, inner_w, t},
+    {right_edge, bottom_edge, t, t}
   };
-  for (int i = 0; i < 8; i++) SDL_RenderCopyF(ss_r, tex_box, &s[i], &d[i]);
+  for (int i = 0; i < 8; i++) SDL_RenderCopy(ss_r, tex_box, &s[i], &d[i]);
 }
 static void menu_box(RectFS r, uint32_t border) {
   (void)border;
-  draw_box_px(r, (float)ss);
+  draw_box_px(r, ss);
 }
 
 // textures from second_screen.c buffers
@@ -383,6 +397,11 @@ static bool try_load_art(void) {
   tex_letters = make_tex(16 * 8, 2 * 8, buf, true);
 
   SS_RenderHudBoxSheet(buf);
+  // Match the bottom border's inner padding to the panel fill. The outer
+  // black outline and the gold and white details stay in the frame texture.
+  for (int y = 16; y < 20; y++)
+    for (int x = 4; x < 20; x++)
+      if (buf[y * 24 + x] == COL(0, 0, 0)) buf[y * 24 + x] = COL_BOX;
   tex_box = make_tex(24, 24, buf, true);
   // Dynamic panels are uploaded on demand; create the textures up front.
   tex_pend = SDL_CreateTexture(ss_r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 80, 72);
@@ -432,6 +451,7 @@ static void draw_cinema(void) {
 }
 
 static void draw_overworld(RectFS r, int link_x, int link_y, int area) {
+  plaque_count = 0;
   // parchment sheet with gold frame
   draw_tiled(tex_bg_parch, kSSTexParch_W, kSSTexParch_H, r, COL_BG_PARCH);
   draw_frame(r.x + u, r.y + u, r.w - 2 * u, r.h - 2 * u, 3 * u, COL_GOLD_DARK);
@@ -488,6 +508,7 @@ static void draw_overworld(RectFS r, int link_x, int link_y, int area) {
 
   // zoom toggle button
   float bs2 = 52 * u, bx = r.x + 18 * u, by = r.y + 18 * u;
+  zoom_r = (RectFS){bx, by, bs2, bs2};
   fill_rect(bx, by, bs2, bs2, COL_BOX);
   draw_frame(bx, by, bs2, bs2, 2 * u, COL_GOLD);
   draw_frame(bx + 3 * u, by + 3 * u, bs2 - 6 * u, bs2 - 6 * u, u, COL_STONE_EDGE_D);
@@ -497,6 +518,8 @@ static void draw_overworld(RectFS r, int link_x, int link_y, int area) {
 }
 
 static void draw_dungeon(RectFS r, int link_x, int link_y, int room, int dungeon_info) {
+  plaque_count = 0;
+  zoom_r = (RectFS){0};
   int palace = dungeon_info & 0xFF;
   int floor = (int8_t)(dungeon_info >> 8);
   Dungeon *d = (palace >= 0 && palace < 14) ? &dungeons[palace] : NULL;
@@ -520,7 +543,6 @@ static void draw_dungeon(RectFS r, int link_x, int link_y, int room, int dungeon
   int view_floor = li - d->basements;
 
   // floor plaques down the left side
-  plaque_count = 0;
   float ph = 50 * u, pw = 100 * u, pgap = 8 * u;
   float px0 = r.x + 24 * u, py0 = r.y + 78 * u;
   for (int f = d->floors - 1; f >= 0; f--) {
@@ -780,9 +802,9 @@ static void draw_sidebar(float x, float y, float w, float h, bool dungeon_mode) 
     draw_glyph(SS_GLYPH_KEY, ix, ry, g);
     draw_number(sram8(0x6F), 1, ne - 8 * g, ry, g, false);
   }
-  // thin divider: the counter block reads as its own status strip
-  ry += 8 * g + 8 * u;
-  fill_rect(ix, ry, ne - ix, 2 * u, COL_STONE_EDGE_D);
+  // Leave a gap after the full 8-pixel glyph cell, including the key row.
+  float counters_bottom = ry + 8 * g;
+  fill_rect(ix, counters_bottom + 8 * u, ne - ix, 2 * u, COL_STONE_EDGE_D);
 
   float mid = y + h * 0.38f;
 
@@ -855,76 +877,37 @@ static void draw_sidebar(float x, float y, float w, float h, bool dungeon_mode) 
   }
 }
 
-// Rewrite one `key = value` line inside a section of zelda3.ini
-static void update_ini(const char *section, const char *key, const char *value) {
-  long size = 0;
-  char *buf = NULL;
-  FILE *f = fopen("zelda3.ini", "rb");
-  if (f) {
-    fseek(f, 0, SEEK_END);
-    size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (size < 0 || size > 1 << 20) { fclose(f); return; }
-    buf = malloc(size + 1);
-    if (!buf || (size > 0 && fread(buf, 1, size, f) != (size_t)size)) {
-      free(buf); fclose(f); return;
-    }
-    fclose(f);
-    buf[size] = 0;
-  } else {
-    buf = calloc(1, 1);
-    if (!buf) return;
-  }
+static void remap_button(int row, int button) {
+  if (pad_controls[row] == button)
+    return;
 
-  char *out = malloc(size + strlen(section) + strlen(key) + strlen(value) + 32);
-  if (!out) { free(buf); return; }
-  size_t olen = 0, klen = strlen(key);
-  bool done = false;
-  char cur[64] = "";
-  char *line = buf;
-  while (line && *line) {
-    char *nl = strchr(line, '\n');
-    size_t len = nl ? (size_t)(nl - line) + 1 : strlen(line);
-    const char *t = line;
-    while (*t == ' ' || *t == '\t') t++;
-    if (*t == '[') {
-      size_t n = 0;
-      while (t[n] && t[n] != '\n' && t[n] != '\r' && n < sizeof(cur) - 1) { cur[n] = t[n]; n++; }
-      cur[n] = 0;
-    } else if (!done && !SDL_strcasecmp(cur, section) &&
-               !SDL_strncasecmp(t, key, klen)) {
-      const char *after = t + klen;
-      while (*after == ' ' || *after == '\t') after++;
-      if (*after == '=') {
-        olen += sprintf(out + olen, "%s = %s\n", key, value);
-        done = true;
-        line = nl ? nl + 1 : NULL;
-        continue;
-      }
+  int controls[kGamepadBindingCount];
+  memcpy(controls, pad_controls, sizeof(controls));
+  for (int i = 0; i < kGamepadBindingCount; i++) {
+    if (controls[i] == button) {
+      controls[i] = controls[row];
+      break;
     }
-    memcpy(out + olen, line, len);
-    olen += len;
-    line = nl ? nl + 1 : NULL;
   }
-  if (!done) {
-    if (olen > 0 && out[olen - 1] != '\n') out[olen++] = '\n';
-    olen += sprintf(out + olen, "%s\n%s = %s\n", section, key, value);
+  controls[row] = button;
+  unsigned updates = 0;
+  if (memcmp(controls, pad_controls, kGamepadControlCount * sizeof(controls[0])) != 0)
+    updates |= kGamepadUpdateControls;
+  if (controls[kGamepadBindingTurbo] != pad_controls[kGamepadBindingTurbo])
+    updates |= kGamepadUpdateTurbo;
+  if (WriteGamepadBindings(controls, updates)) {
+    memcpy(pad_controls, controls, sizeof(pad_controls));
+    SS_SetGamepadBindings(pad_controls, updates);
+  } else {
+    settings_save_error_at = SDL_GetTicks();
   }
-  f = fopen("zelda3.ini", "wb");
-  if (f) { fwrite(out, 1, olen, f); fclose(f); }
-  free(out);
-  free(buf);
 }
 
-static void write_ini_gamepad_controls(void) {
-  char v[256];
-  size_t n = 0;
-  for (int i = 0; i < 12; i++) {
-    if (i) n += sprintf(v + n, ", ");
-    if (pad_controls[i] >= 0 && pad_controls[i] < 17)
-      n += sprintf(v + n, "%s", kPadButtonIni[pad_controls[i]]);
-  }
-  update_ini("[GamepadMap]", "Controls", v);
+static bool save_hud_preference(bool hide) {
+  if (!hide)
+    return remove(".ss_hidehud") == 0 || errno == ENOENT;
+  FILE *file = fopen(".ss_hidehud", "wb");
+  return file && fclose(file) == 0;
 }
 
 static void leave_remap(void) {
@@ -961,9 +944,7 @@ static void draw_remap_panel(RectFS r) {
   if (remap_arm >= 0) {
     int b = SS_GetCapturedButton();
     if (b >= 0) {
-      pad_controls[remap_arm] = b;
-      SS_SetGamepadControls(pad_controls);
-      write_ini_gamepad_controls();
+      remap_button(remap_arm, b);
       remap_arm = -1;
     } else if (b == -1 || SDL_GetTicks() - remap_arm_at > 8000) {
       SS_ArmButtonCapture(false);
@@ -974,8 +955,10 @@ static void draw_remap_panel(RectFS r) {
   float row_h = 58 * u, gap = 12 * u;
   float col_w = (r.w - 3 * 24 * u) / 2;
   float y0 = r.y + 100 * u;
-  for (int i = 0; i < 12; i++) {
-    int col = i / 6, row_i = i % 6;
+  const int rows_per_column = kGamepadControlCount / 2;
+  for (int i = 0; i < kGamepadBindingCount; i++) {
+    int col = i == kGamepadBindingTurbo ? 0 : i / rows_per_column;
+    int row_i = i == kGamepadBindingTurbo ? rows_per_column : i % rows_per_column;
     float x = r.x + 24 * u + col * (col_w + 24 * u);
     float y = y0 + row_i * (row_h + gap);
     RectFS *row = &remap_row_r[i];
@@ -984,28 +967,38 @@ static void draw_remap_panel(RectFS r) {
     draw_settings_row(row, armed);
     float ty = row->y + row->h / 2 - 4 * (float)ss;
     draw_text(kPadCmdNames[i], row->x + 14 * u, ty, (float)ss);
-    const char *v = armed ? "PRESS KEY"
-        : (pad_controls[i] >= 0 && pad_controls[i] < 17 ? kPadButtonLabel[pad_controls[i]] : "----");
-    draw_text(v, row->x + row->w - 14 * u - text_width(v, (float)ss), ty, (float)ss);
+    int button = pad_controls[i];
+    const char *label = armed ? "PRESS"
+        : (button >= 0 && button < kGamepadBtn_Count ? kPadButtonLabel[button] : "NONE");
+    draw_text(label, row->x + row->w - 14 * u - text_width(label, (float)ss), ty, (float)ss);
   }
+
+  float quit_x = r.x + col_w + 48 * u, quit_y = y0 + rows_per_column * (row_h + gap);
+  float ty = quit_y + row_h / 2 - 4 * (float)ss;
+  draw_text("QUIT", quit_x + 14 * u, ty, (float)ss);
+  const char *quit_buttons = "F + START";
+  draw_text(quit_buttons, quit_x + col_w - 14 * u - text_width(quit_buttons, (float)ss), ty, (float)ss);
 }
 
 static void draw_settings(RectFS r) {
   menu_box(r, COL_BOX_BORDER);
+  if (settings_save_error_at && SDL_GetTicks() - settings_save_error_at < 4000) {
+    float y = remap_mode ? r.y + 72 * u : r.y + r.h - 48 * u;
+    draw_text("SAVE FAILED", r.x + 28 * u, y, (float)ss);
+  }
   if (remap_mode) {
     draw_remap_panel(r);
     return;
   }
   draw_text("SETTINGS", r.x + r.w / 2 - text_width("SETTINGS", 2 * (float)ss) / 2, r.y + 26 * u, 2 * (float)ss);
 
-  bool ws = SS_IsWidescreen();
   bool hud_hidden = SS_IsHudHidden();
   bool crt = SS_IsCrtFilter();
-  static const char *const labels[4] = {"REMAP BUTTONS", "WIDESCREEN", "TOP SCREEN HUD", "CRT FILTER"};
-  const char *values[4] = {"", ws ? "ON" : "OFF", hud_hidden ? "OFF" : "ON", crt ? "ON" : "OFF"};
+  static const char *const labels[] = {"REMAP BUTTONS", "TOP SCREEN HUD", "CRT FILTER"};
+  const char *values[] = {"", hud_hidden ? "OFF" : "ON", crt ? "ON" : "OFF"};
   float row_h = 68 * u, gap = 14 * u;
   float y0 = r.y + 96 * u;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < SETTINGS_COUNT; i++) {
     RectFS *row = &settings_row_r[i];
     *row = (RectFS){r.x + 28 * u, y0 + i * (row_h + gap), r.w - 56 * u, row_h};
     draw_settings_row(row, false);
@@ -1126,7 +1119,7 @@ static void handle_tap(float x, float y) {
   if (tab == TAB_SETTINGS) {
     if (remap_mode) {
       if (in_rect(&remap_back_r, x, y)) { leave_remap(); return; }
-      for (int i = 0; i < 12; i++) {
+      for (int i = 0; i < kGamepadBindingCount; i++) {
         if (in_rect(&remap_row_r[i], x, y)) {
           if (remap_arm == i) {
             SS_ArmButtonCapture(false);
@@ -1140,22 +1133,21 @@ static void handle_tap(float x, float y) {
         }
       }
     } else {
-      if (in_rect(&settings_row_r[0], x, y)) {
-        SS_GetGamepadControls(pad_controls);
+      if (in_rect(&settings_row_r[SETTING_REMAP], x, y)) {
+        SS_GetGamepadBindings(pad_controls);
         remap_mode = true;
-      } else if (in_rect(&settings_row_r[1], x, y)) {
-        bool on = !SS_IsWidescreen();
-        SS_SetWidescreen(on);
-        update_ini("[General]", "ExtendedAspectRatio", on ? "16:9" : "4:3");
-      } else if (in_rect(&settings_row_r[2], x, y)) {
+      } else if (in_rect(&settings_row_r[SETTING_HIDE_HUD], x, y)) {
         bool hide = !SS_IsHudHidden();
-        SS_SetHudHidden(hide);
-        if (hide) { FILE *f = fopen(".ss_hidehud", "wb"); if (f) fclose(f); }
-        else remove(".ss_hidehud");
-      } else if (in_rect(&settings_row_r[3], x, y)) {
+        if (save_hud_preference(hide))
+          SS_SetHudHidden(hide);
+        else
+          settings_save_error_at = SDL_GetTicks();
+      } else if (in_rect(&settings_row_r[SETTING_CRT], x, y)) {
         bool on = !SS_IsCrtFilter();
-        SS_SetCrtFilter(on);
-        update_ini("[Graphics]", "CrtFilter", on ? "1" : "0");
+        if (WriteConfigValue("[Graphics]", "CrtFilter", on ? "1" : "0"))
+          SS_SetCrtFilter(on);
+        else
+          settings_save_error_at = SDL_GetTicks();
       }
     }
     return;
@@ -1191,7 +1183,7 @@ static void handle_tap(float x, float y) {
         return;
       }
     }
-    if (in_rect(&map_area_r, x, y)) whole_map = !whole_map;
+    if (in_rect(&zoom_r, x, y)) whole_map = !whole_map;
   }
 }
 
@@ -1306,6 +1298,13 @@ void SecondScreenSDL_Update(void) {
     } else {
       link_x = exit_pos[0]; link_y = exit_pos[1]; area = exit_pos[2];
     }
+  }
+
+  int map_palace = dungeon_mode ? dungeon_info & 0xFF : -1;
+  if (map_palace != view_floor_palace) {
+    view_floor_palace = map_palace;
+    view_floor_offset = 0;
+    view_floor_touched_at = 0;
   }
 
   draw_tiled(dungeon_mode ? tex_bg_stone : tex_bg_menu,

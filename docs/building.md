@@ -21,7 +21,7 @@ SDK_DIR=/path/to/banana-native-ports/build OUT_DIR=/tmp/out bash scripts/build.s
 
 ## Packaging
 
-To assemble `zelda3-rgds-prebuilt.zip` purely from `packaging/bananaos/` and the built `zelda3-redesign` binary (ROM-free, excluding `*.sfc`, `*.smc`, `*assets.dat*`, and `*.srm`):
+To assemble `zelda3-rgds-prebuilt.zip` with the built `zelda3-redesign` binary, the listed Banana OS distribution files, and the license notices, run the packaging script. The ZIP excludes ROMs, extracted assets, and saves.
 
 ```bash
 bash scripts/package.sh

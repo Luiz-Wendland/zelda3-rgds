@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <math.h>
+#include <errno.h>
 #include <SDL.h>
 #ifdef _WIN32
 #include "platform/win32/volume_control.h"
@@ -393,24 +394,6 @@ int ZeldaGetSnesHeight(void) {
   return g_snes_height;
 }
 
-// Toggle the extended aspect ratio while running (game thread).
-void ZeldaSetWidescreen(bool enable) {
-  int extra = enable ? (g_snes_height * 16 / 9 - 256) / 2 : 0;
-  g_config.extended_aspect_ratio = extra;
-  g_zenv.ppu->extraLeftRight = UintMin(extra, kPpuExtraLeftRight);
-  if (!enable)
-    PpuSetExtraSideSpace(g_zenv.ppu, 0, 0, 0);
-  g_snes_width = extra * 2 + 256;
-  if (g_renderer && !g_config.ignore_aspect_ratio)
-    SDL_RenderSetLogicalSize(g_renderer, g_snes_width, g_snes_height);
-  if (g_texture) {
-    SDL_DestroyTexture(g_texture);
-    int tex_mult = (g_ppu_render_flags & kPpuRenderFlags_4x4Mode7) ? 4 : 1;
-    g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                  g_snes_width * tex_mult, g_snes_height * tex_mult);
-  }
-}
-
 static const struct RendererFuncs kSdlRendererFuncs  = {
   &SdlRenderer_Init,
   &SdlRenderer_Destroy,
@@ -436,9 +419,9 @@ int main(int argc, char** argv) {
   LoadLinkGraphics();
 
   ZeldaInitialize();
-  g_zenv.ppu->extraLeftRight = UintMin(g_config.extended_aspect_ratio, kPpuExtraLeftRight);
-  g_snes_width = (g_config.extended_aspect_ratio * 2 + 256);
-  g_snes_height = (g_config.extend_y ? 240 : 224);
+  g_zenv.ppu->extraLeftRight = 0;
+  g_snes_width = 256;
+  g_snes_height = 224;
 
 
   // Delay actually setting those features in ram until any snapshots finish playing.
@@ -446,7 +429,6 @@ int main(int argc, char** argv) {
 
   g_ppu_render_flags = g_config.new_renderer * kPpuRenderFlags_NewRenderer |
                        g_config.enhanced_mode7 * kPpuRenderFlags_4x4Mode7 |
-                       g_config.extend_y * kPpuRenderFlags_Height240 |
                        g_config.no_sprite_limits * kPpuRenderFlags_NoSpriteLimits;
   ZeldaEnableMsu(g_config.enable_msu);
   ZeldaSetLanguage(g_config.language);
@@ -850,26 +832,37 @@ static int RemapSdlButton(int button) {
 
 static void HandleGamepadInput(int button, bool pressed) {
   extern volatile int g_ss_capture_button;
-  if (g_ss_capture_button == -2) {
-    if (pressed)
-      g_ss_capture_button = button;
+  uint32 button_mask = 1u << button;
+  if (!!(g_gamepad_modifiers & button_mask) == pressed)
+    return;
+  g_gamepad_modifiers ^= button_mask;
+
+  if (!pressed) {
+    int command = g_gamepad_last_cmd[button];
+    g_gamepad_last_cmd[button] = 0;
+    if (command != 0)
+      HandleCommand(command, false);
     return;
   }
-  if (!!(g_gamepad_modifiers & (1 << button)) == pressed)
-    return;
-  g_gamepad_modifiers ^= 1 << button;
-  // F (Guide) + Start returns to BananaOS, like the original RGDS build.
+
+  // Keep the quit chord available while the remap panel is capturing input.
   const uint32 quit_mask = (1u << kGamepadBtn_Guide) | (1u << kGamepadBtn_Start);
-  if (pressed && (button == kGamepadBtn_Guide || button == kGamepadBtn_Start) &&
-      (g_gamepad_modifiers & quit_mask) == quit_mask) {
+  if ((button_mask & quit_mask) && (g_gamepad_modifiers & quit_mask) == quit_mask) {
     SDL_Event quit_event = {0};
     quit_event.type = SDL_QUIT;
     SDL_PushEvent(&quit_event);
+    return;
   }
-  if (pressed)
-    g_gamepad_last_cmd[button] = FindCmdForGamepadButton(button, g_gamepad_modifiers);
-  if (g_gamepad_last_cmd[button] != 0)
-    HandleCommand(g_gamepad_last_cmd[button], pressed);
+
+  if (g_ss_capture_button == -2) {
+    g_ss_capture_button = button;
+    return;
+  }
+
+  int command = FindCmdForGamepadButton(button, g_gamepad_modifiers);
+  g_gamepad_last_cmd[button] = command;
+  if (command != 0)
+    HandleCommand(command, true);
 }
 
 static void HandleVolumeAdjustment(int volume_adjustment) {
@@ -1003,21 +996,30 @@ void ZeldaApplyDimFlashesPalette(bool enable) {
   kPalette_DungBgMain[0x486] = enable ? 0x57 : orig[2];
 }
 
+static uint8 *ReadGameAsset(const char *preferred, const char *legacy, size_t *length) {
+  errno = 0;
+  uint8 *data = ReadWholeFile(preferred, length);
+  if (!data && errno == ENOENT)
+    data = ReadWholeFile(legacy, length);
+  return data;
+}
+
 static void LoadAssets() {
   size_t length = 0;
   uint8 *data = ReadWholeFile("zelda3_assets.dat", &length);
   if (!data) {
-    size_t bps_length, bps_src_length;
-    uint8 *bps, *bps_src;
-    bps = ReadWholeFile("zelda3_assets.bps", &bps_length);
+    size_t bps_length, rom_length;
+    uint8 *bps = ReadGameAsset("assets/zelda3_assets.bps", "zelda3_assets.bps", &bps_length);
     if (!bps)
-      Die("Failed to read zelda3_assets.dat. Please see the README for information about how you get this file.");
-    bps_src = ReadWholeFile("zelda3.sfc", &bps_src_length);
-    if (!bps_src)
-      Die("Missing file: zelda3.sfc");
-    data = ApplyBps(bps_src, bps_src_length, bps, bps_length, &length);
+      Die("Unable to read assets/zelda3_assets.bps or zelda3_assets.bps.");
+    uint8 *rom = ReadGameAsset("rom/zelda3.sfc", "zelda3.sfc", &rom_length);
+    if (!rom)
+      Die("Unable to read rom/zelda3.sfc or zelda3.sfc.");
+    data = ApplyBps(rom, rom_length, bps, bps_length, &length);
+    free(rom);
+    free(bps);
     if (!data)
-      Die("Unable to apply zelda3_assets.bps. Please make sure you got the right version of 'zelda3.sfc'");
+      Die("Unable to apply zelda3_assets.bps. Please make sure you got the right version of 'zelda3.sfc'.");
   }
 
   static const char kAssetsSig[] = { kAssets_Sig };

@@ -9,7 +9,7 @@ The interface runs on the bottom screen. Sources: `source/src/second_screen.c` a
   - **GEAR:** equipment, bottles, counters, heart pieces, pendants and crystals.
   - **ITEMS:** 5x4 grid (20 slots), tap an item to equip it to `Y`; the selected item is highlighted.
   - **MAP:** overworld map with zoom and markers; dungeon floor selector.
-  - **SETTINGS / REMAP:** aspect ratio (`16:9` / `4:3`), hide HUD, CRT filter (`zfast-crt`) and gamepad remapping.
+  - **SETTINGS / REMAP:** hide HUD, CRT filter (`zfast-crt`) and gamepad remapping.
 
 All interface elements keep their touch targets.
 

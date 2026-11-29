@@ -60,8 +60,6 @@ typedef struct Config {
   uint8 audio_channels;
   uint16 audio_samples;
   bool autosave;
-  uint8 extended_aspect_ratio;
-  bool extend_y;
   bool no_sprite_limits;
   bool display_perf_title;
   uint8 enable_msu;
@@ -107,7 +105,20 @@ enum {
 extern Config g_config;
 
 void ParseConfigFile(const char *filename);
+bool WriteConfigValue(const char *section, const char *key, const char *value);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
 int FindCmdForGamepadButton(int button, uint32 modifiers);
 void GamepadMap_GetControls(uint8 *out);
 void GamepadMap_SetControls(const uint8 *btns);
+
+enum {
+  kGamepadControlCount = kKeys_Controls_Last - kKeys_Controls + 1,
+  kGamepadBindingTurbo = kGamepadControlCount,
+  kGamepadBindingCount,
+  kGamepadUpdateControls = 1,
+  kGamepadUpdateTurbo = 2,
+};
+
+int GamepadMap_GetTurboButton(void);
+void GamepadMap_SetTurboButton(int button);
+bool WriteGamepadBindings(const int *bindings, unsigned updates);

@@ -29,13 +29,6 @@ if [ ! -f ./zelda3_assets.dat ]; then
 
     if [ -x ./tools/bps_apply ]; then
         ./tools/bps_apply "$ROM_FILE" "$BPS_FILE" ./zelda3_assets.dat || exit 1
-    else
-        if [ ! -f ./zelda3.sfc ]; then
-            ln -sf "$ROM_FILE" ./zelda3.sfc 2>/dev/null || cp "$ROM_FILE" ./zelda3.sfc
-        fi
-        if [ ! -f ./zelda3_assets.bps ]; then
-            ln -sf "$BPS_FILE" ./zelda3_assets.bps 2>/dev/null || cp "$BPS_FILE" ./zelda3_assets.bps
-        fi
     fi
 fi
 

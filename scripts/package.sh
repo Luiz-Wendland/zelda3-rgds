@@ -2,49 +2,48 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_DIR="$ROOT_DIR/packaging/bananaos"
 BIN_PATH="${BIN_PATH:-$ROOT_DIR/source/build/zelda3-redesign}"
 OUT_ZIP="${OUT_ZIP:-$ROOT_DIR/zelda3-rgds-prebuilt.zip}"
 
-if [ ! -d "$PKG_DIR" ]; then
-  echo "Missing packaging directory: $PKG_DIR" >&2
-  exit 1
-fi
-
-if [ ! -x "$BIN_PATH" ]; then
+if [ ! -f "$BIN_PATH" ] || [ ! -x "$BIN_PATH" ]; then
   echo "Missing built binary: $BIN_PATH (run scripts/build.sh first or set BIN_PATH=...)" >&2
   exit 1
 fi
 
-ROM_MATCHES="$(find "$PKG_DIR" -iname '*.sfc' -o -iname '*.smc' -o -iname '*assets.dat*' -o -iname '*.srm' -o -iname '*.o')"
-if [ -n "$ROM_MATCHES" ]; then
-  echo "Refusing to package ROM/asset/save files:" >&2
-  echo "$ROM_MATCHES" >&2
-  exit 1
-fi
+python3 - "$ROOT_DIR" "$BIN_PATH" "$OUT_ZIP" <<'PY'
+from pathlib import Path
+import stat
+import sys
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-python3 - "$PKG_DIR" "$BIN_PATH" "$OUT_ZIP" <<'PY'
-import os, sys, zipfile
+root, binary, output = map(Path, sys.argv[1:])
+root = root.resolve()
+package = root / "packaging" / "bananaos"
 
-pkg_dir, bin_path, out_zip = sys.argv[1], sys.argv[2], sys.argv[3]
+# Keep the release independent of ROMs, saves, and local files in the package tree.
+files = [
+    (package / "Zelda3.sh", "Zelda3.sh"),
+    (package / "zelda3.ini", "zelda3.ini"),
+    (package / "assets/zelda3_assets.bps", "assets/zelda3_assets.bps"),
+    (package / "rom/PUT_zelda3.sfc_HERE.txt", "rom/PUT_zelda3.sfc_HERE.txt"),
+    (package / "shaders/zelda3-passthrough.glsl", "zelda3-passthrough.glsl"),
+    (package / "shaders/zfast-crt.glslp", "zfast-crt.glslp"),
+    (package / "shaders/zfast_crt.glsl", "zfast_crt.glsl"),
+    (root / "LICENSE", "LICENSE"),
+    (root / "source/third_party/opus-1.3.1-stripped/COPYING", "licenses/Opus.txt"),
+    (package / "licenses/GPL-2.0.txt", "licenses/GPL-2.0.txt"),
+]
+for source, _ in files:
+    if not source.is_file() or source.resolve() != source:
+        sys.exit(f"Missing or linked distribution file: {source}")
 
-def add_file(zf, full_path, arcname):
-    st = os.stat(full_path)
-    zi = zipfile.ZipInfo(arcname)
-    zi.external_attr = (st.st_mode & 0xFFFF) << 16
-    with open(full_path, "rb") as f:
-        zf.writestr(zi, f.read())
-
-with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-    add_file(zf, bin_path, "zelda3-redesign")
-    for dirpath, _, filenames in os.walk(pkg_dir):
-        for fn in sorted(filenames):
-            full = os.path.join(dirpath, fn)
-            rel = os.path.relpath(full, pkg_dir)
-            # Flatten shaders/ into the port root alongside zelda3-redesign
-            if rel.startswith("shaders" + os.sep):
-                rel = os.path.basename(rel)
-            add_file(zf, full, rel)
+with ZipFile(output, "w") as archive:
+    for source, name in [(binary, "zelda3-redesign"), *files]:
+        mode = 0o755 if name in {"zelda3-redesign", "Zelda3.sh"} else 0o644
+        entry = ZipInfo(name)
+        entry.create_system = 3
+        entry.external_attr = (stat.S_IFREG | mode) << 16
+        archive.writestr(entry, source.read_bytes(), compress_type=ZIP_DEFLATED)
 PY
 
 echo "Packaged: $OUT_ZIP"

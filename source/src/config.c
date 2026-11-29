@@ -1,6 +1,10 @@
 #include "config.h"
 #include "types.h"
 #include <stdio.h>
+#include <stddef.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <string.h>
 #include <SDL.h>
 #include "features.h"
@@ -14,6 +18,7 @@ enum {
 };
 
 Config g_config;
+static const char *g_config_filename = "zelda3.ini";
 
 #define REMAP_SDL_KEYCODE(key) ((key) & SDLK_SCANCODE_MASK ? kKeyMod_ScanCode : 0) | (key) & (kKeyMod_ScanCode - 1)
 #define _(x) REMAP_SDL_KEYCODE(x)
@@ -187,27 +192,28 @@ static void GamepadMap_Add(int button, uint32 modifiers, uint16 cmd) {
   *p = i + 1;
 }
 
-// Report the unmodified button bound to each of the 12 joypad commands (0xff = none).
+static bool IsGamepadControlCommand(int command) {
+  return command >= kKeys_Controls && command <= kKeys_Controls_Last;
+}
+
+// Report the effective unmodified button for each joypad command (0xff = none).
 void GamepadMap_GetControls(uint8 *out) {
-  for (int i = 0; i < 12; i++)
-    out[i] = 0xff;
-  for (int b = 0; b < kGamepadBtn_Count; b++) {
-    for (int e = joymap_first[b]; e != 0; e = joymap_ents[e - 1].next) {
-      GamepadMapEnt *ent = &joymap_ents[e - 1];
-      int cmd = ent->cmd - kKeys_Controls;
-      if (ent->modifiers == 0 && (unsigned)cmd < 12 && out[cmd] == 0xff)
-        out[cmd] = b;
-    }
+  memset(out, 0xff, kGamepadControlCount);
+  for (int button = 0; button < kGamepadBtn_Count; button++) {
+    int command = FindCmdForGamepadButton(button, 0);
+    if (IsGamepadControlCommand(command) && out[command - kKeys_Controls] == 0xff)
+      out[command - kKeys_Controls] = button;
   }
 }
 
-// Rebind the 12 joypad commands, leaving other gamepad mappings untouched.
-void GamepadMap_SetControls(const uint8 *btns) {
+static void GamepadMap_ClearBindings(unsigned updates) {
   for (int b = 0; b < kGamepadBtn_Count; b++) {
     uint16 *p = &joymap_first[b];
     while (*p) {
       GamepadMapEnt *ent = &joymap_ents[*p - 1];
-      if (ent->cmd >= kKeys_Controls && ent->cmd <= kKeys_Controls_Last)
+      bool clear = ((updates & kGamepadUpdateControls) && IsGamepadControlCommand(ent->cmd)) ||
+                   ((updates & kGamepadUpdateTurbo) && ent->cmd == kKeys_Turbo);
+      if (clear && ent->modifiers == 0)
         *p = ent->next;
       else
         p = &ent->next;
@@ -233,19 +239,43 @@ void GamepadMap_SetControls(const uint8 *btns) {
       free(compacted);
     }
   }
-  for (int i = 0; i < 12; i++)
+}
+
+// Rebind the 12 joypad commands, leaving other gamepad mappings untouched.
+void GamepadMap_SetControls(const uint8 *btns) {
+  GamepadMap_ClearBindings(kGamepadUpdateControls);
+  for (int i = 0; i < kGamepadControlCount; i++)
     if (btns[i] < kGamepadBtn_Count)
       GamepadMap_Add(btns[i], 0, kKeys_Controls + i);
 }
 
+int GamepadMap_GetTurboButton(void) {
+  for (int button = 0; button < kGamepadBtn_Count; button++)
+    if (FindCmdForGamepadButton(button, 0) == kKeys_Turbo)
+      return button;
+  return kGamepadBtn_Invalid;
+}
+
+void GamepadMap_SetTurboButton(int button) {
+  GamepadMap_ClearBindings(kGamepadUpdateTurbo);
+  if (button >= 0 && button < kGamepadBtn_Count)
+    GamepadMap_Add(button, 0, kKeys_Turbo);
+}
+
 int FindCmdForGamepadButton(int button, uint32 modifiers) {
-  GamepadMapEnt *ent;
-  for(int e = joymap_first[button]; e != 0; e = ent->next) {
-    ent = &joymap_ents[e - 1];
-    if ((modifiers & ent->modifiers) == ent->modifiers)
+  int shortcut = 0;
+  for (int e = joymap_first[button]; e != 0;) {
+    const GamepadMapEnt *ent = &joymap_ents[e - 1];
+    e = ent->next;
+    if ((modifiers & ent->modifiers) != ent->modifiers)
+      continue;
+    // Chords take priority. A plain control wins over a plain shortcut.
+    if (ent->modifiers || IsGamepadControlCommand(ent->cmd))
       return ent->cmd;
+    if (!shortcut)
+      shortcut = ent->cmd;
   }
-  return 0;
+  return shortcut;
 }
 
 static int ParseGamepadButtonName(const char **value) {
@@ -375,8 +405,13 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
   } else if (section == 5) {
     for (int i = 0; i < countof(kKeyNameId); i++) {
       if (StringEqualsNoCase(key, kKeyNameId[i].name)) {
-        if (i == 1)
+        if (kKeyNameId[i].id == kKeys_Controls) {
+          if (has_joypad_controls)
+            GamepadMap_ClearBindings(kGamepadUpdateControls);
           has_joypad_controls = true;
+        } else if (kKeyNameId[i].id == kKeys_Turbo && !strchr(value, '+')) {
+          GamepadMap_ClearBindings(kGamepadUpdateTurbo);
+        }
         ParseGamepadArray(value, kKeyNameId[i].id, kKeyNameId[i].size);
         return true;
       }
@@ -466,32 +501,7 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       g_config.autosave = (bool)strtol(value, (char**)NULL, 10);
       return true;
     } else if (StringEqualsNoCase(key, "ExtendedAspectRatio")) {
-      const char* s;
-      int h = 224;
-      bool nospr = false, novis = false;
-      // todo: make it not depend on the order
-      while ((s = NextDelim(&value, ',')) != NULL) {
-        if (strcmp(s, "extend_y") == 0)
-          h = 240, g_config.extend_y = true;
-        else if (strcmp(s, "16:9") == 0)
-          g_config.extended_aspect_ratio = (h * 16 / 9 - 256) / 2;
-        else if (strcmp(s, "16:10") == 0)
-          g_config.extended_aspect_ratio = (h * 16 / 10 - 256) / 2;
-        else if (strcmp(s, "18:9") == 0)
-          g_config.extended_aspect_ratio = (h * 18 / 9 - 256) / 2;
-        else if (strcmp(s, "4:3") == 0)
-          g_config.extended_aspect_ratio = 0;
-        else if (strcmp(s, "unchanged_sprites") == 0)
-          nospr = true;
-        else if (strcmp(s, "no_visual_fixes") == 0)
-          novis = true;
-        else
-          return false;
-      }
-      if (g_config.extended_aspect_ratio && !nospr)
-        g_config.features0 |= kFeatures0_ExtendScreen64;
-      if (g_config.extended_aspect_ratio && !novis)
-        g_config.features0 |= kFeatures0_WidescreenVisualFixes;
+      // Accept legacy settings files. This port always renders the 4:3 game view.
       return true;
     } else if (StringEqualsNoCase(key, "DisplayPerfInTitle")) {
       return ParseBool(value, &g_config.display_perf_title);
@@ -578,11 +588,189 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
 
-  if (filename != NULL || !ParseOneConfigFile("zelda3.user.ini", 0)) {
-    if (filename == NULL)
-      filename = "zelda3.ini";
-    if (!ParseOneConfigFile(filename, 0))
-      fprintf(stderr, "Warning: Unable to read config file %s\n", filename);
+  if (!filename && ParseOneConfigFile("zelda3.user.ini", 0)) {
+    g_config_filename = "zelda3.user.ini";
+  } else {
+    g_config_filename = filename ? filename : "zelda3.ini";
+    if (!ParseOneConfigFile(g_config_filename, 0))
+      fprintf(stderr, "Warning: Unable to read config file %s\n", g_config_filename);
   }
   RegisterDefaultKeys();
+}
+
+static const char *SkipIniSpace(const char *p, const char *end) {
+  while (p < end && (*p == ' ' || *p == '\t'))
+    p++;
+  return p;
+}
+
+static const char *TrimIniSpace(const char *start, const char *p) {
+  while (p > start && (p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\r'))
+    p--;
+  return p;
+}
+
+static bool RewriteConfigValue(char **contents, size_t *length,
+                               const char *section, const char *key, const char *value,
+                               bool preserve_chords) {
+  size_t size = *length;
+  const char *begin = *contents ? *contents : "";
+  const char *end = begin + size;
+  const char *first_nl = memchr(begin, '\n', size);
+  const char *newline = first_nl && first_nl > begin && first_nl[-1] == '\r' ? "\r\n" : "\n";
+  size_t section_len = strlen(section), key_len = strlen(key);
+  bool in_section = false;
+  const char *value_start = NULL, *value_end = NULL;
+  for (const char *line = begin; line < end;) {
+    const char *nl = memchr(line, '\n', end - line);
+    const char *line_end = nl ? nl : end;
+    const char *comment = memchr(line, '#', line_end - line);
+    const char *start = SkipIniSpace(line, line_end);
+    const char *limit = TrimIniSpace(start, comment ? comment : line_end);
+
+    if (*start == '[') {
+      in_section = limit - start == (ptrdiff_t)section_len &&
+                   !SDL_strncasecmp(start, section, section_len);
+    } else if (limit - start >= 9 && !memcmp(start, "!include ", 9)) {
+      // Settings read from the include may override earlier lines in this file.
+      value_start = value_end = NULL;
+    } else if (in_section && limit - start > (ptrdiff_t)key_len &&
+               !SDL_strncasecmp(start, key, key_len)) {
+      const char *equals = SkipIniSpace(start + key_len, limit);
+      if (equals < limit && *equals == '=') {
+        if (preserve_chords && memchr(equals + 1, '+', limit - (equals + 1))) {
+          // Leave the original chord intact and write the plain binding later.
+          value_start = value_end = NULL;
+          line = nl ? nl + 1 : end;
+          continue;
+        }
+        const char *after = comment ? comment : line_end;
+        value_start = SkipIniSpace(equals + 1, after);
+        value_end = TrimIniSpace(value_start, after);
+        if (value_start == after)
+          value_start = value_end = equals + 1;
+      }
+    }
+    line = nl ? nl + 1 : end;
+  }
+
+  char *out = malloc(size + section_len + key_len + strlen(value) + 10);
+  if (!out)
+    return false;
+  if (value_start) {
+    size_t prefix = value_start - begin;
+    size_t value_len = strlen(value);
+    size_t suffix = end - value_end;
+    memcpy(out, begin, prefix);
+    memcpy(out + prefix, value, value_len);
+    memcpy(out + prefix + value_len, value_end, suffix);
+    *length = prefix + value_len + suffix;
+    out[*length] = 0;
+  } else {
+    memcpy(out, begin, size);
+    char *p = out + size;
+    if (size && end[-1] != '\n')
+      p += sprintf(p, "%s", newline);
+    if (!in_section)
+      p += sprintf(p, "%s%s", section, newline);
+    p += sprintf(p, "%s = %s%s", key, value, newline);
+    *length = p - out;
+  }
+  free(*contents);
+  *contents = out;
+  return true;
+}
+
+typedef struct ConfigEdit {
+  const char *key;
+  const char *value;
+  bool preserve_chords;
+} ConfigEdit;
+
+static bool WriteConfigEdits(const char *section, const ConfigEdit *edits, size_t count) {
+  // Resolve existing symlinks so replacing the file keeps the link in place.
+  char *resolved = realpath(g_config_filename, NULL);
+  struct stat original;
+  if (!resolved && (errno != ENOENT || lstat(g_config_filename, &original) == 0))
+    return false;
+  const char *path = resolved ? resolved : g_config_filename;
+  size_t size = 0;
+  char *contents = NULL;
+  bool ok = false;
+  if (resolved) {
+    if (stat(path, &original) != 0 || !S_ISREG(original.st_mode))
+      goto done;
+    contents = (char *)ReadWholeFile(path, &size);
+    if (!contents || memchr(contents, 0, size))
+      goto done;
+  }
+
+  for (size_t i = 0; i < count; i++) {
+    if (!RewriteConfigValue(&contents, &size, section, edits[i].key,
+                            edits[i].value, edits[i].preserve_chords))
+      goto done;
+  }
+
+  size_t temp_len = strlen(path) + sizeof(".tmp.XXXXXX");
+  char *temp = malloc(temp_len);
+  if (!temp)
+    goto done;
+  snprintf(temp, temp_len, "%s.tmp.XXXXXX", path);
+  int fd = mkstemp(temp);
+  if (fd < 0) {
+    free(temp);
+    goto done;
+  }
+
+  FILE *file = fdopen(fd, "wb");
+  if (file) {
+    ok = fwrite(contents, 1, size, file) == size;
+    if (ok && resolved)
+      ok = fchmod(fd, original.st_mode & 0777) == 0;
+    ok = ok && fflush(file) == 0 && fsync(fd) == 0;
+    if (fclose(file) != 0)
+      ok = false;
+    if (ok)
+      ok = rename(temp, path) == 0;
+  } else {
+    close(fd);
+  }
+  if (!ok)
+    unlink(temp);
+  free(temp);
+
+done:
+  free(contents);
+  free(resolved);
+  return ok;
+}
+
+bool WriteConfigValue(const char *section, const char *key, const char *value) {
+  ConfigEdit edit = {key, value, false};
+  return WriteConfigEdits(section, &edit, 1);
+}
+
+bool WriteGamepadBindings(const int *bindings, unsigned updates) {
+  static const char *const kButtonNames[kGamepadBtn_Count] = {
+    "A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3",
+    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "L2", "R2",
+  };
+  ConfigEdit edits[2];
+  size_t count = 0;
+  char controls[kGamepadControlCount * sizeof("DpadRight, ")];
+  if (updates & kGamepadUpdateControls) {
+    char *p = controls;
+    for (int i = 0; i < kGamepadControlCount; i++) {
+      int button = bindings[i];
+      p += sprintf(p, "%s%s", i == 0 ? "" : ", ",
+                   button >= 0 && button < kGamepadBtn_Count ? kButtonNames[button] : "");
+    }
+    edits[count++] = (ConfigEdit){"Controls", controls, true};
+  }
+  if (updates & kGamepadUpdateTurbo) {
+    int button = bindings[kGamepadBindingTurbo];
+    const char *value = button >= 0 && button < kGamepadBtn_Count ? kButtonNames[button] : "";
+    edits[count++] = (ConfigEdit){"Turbo", value, true};
+  }
+  return count == 0 || WriteConfigEdits("[GamepadMap]", edits, count);
 }

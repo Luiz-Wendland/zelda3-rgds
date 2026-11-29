@@ -1,6 +1,8 @@
 MIT License
 
 Copyright (c) 2026 Luiz-Wendland and upstream contributors
+Copyright (c) 2022 snesrev
+Copyright (c) 2021 elzo_d
 
 Based on snesrev/zelda3, samyost1/zelda3-android (dual-screen), and Zelda3_RGDS.
 
@@ -31,4 +33,5 @@ obtained US SNES ROM (`zelda3.sfc`) locally.
 
 Third-Party Shader Notice:
 `packaging/bananaos/shaders/zfast_crt.glsl` is licensed under the GNU General
-Public License v2 or later (GPL-2.0-or-later).
+Public License v2 or later (GPL-2.0-or-later). See `licenses/GPL-2.0.txt` in
+the release archive or `packaging/bananaos/licenses/GPL-2.0.txt` in the source.

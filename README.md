@@ -22,7 +22,7 @@
 - Touchscreen inventory and item selection.
 - Equipment and progress tracking.
 - Integer-scaled UI.
-- Optional widescreen and CRT filter.
+- 4:3 presentation with an optional CRT filter.
 - Toggleable top-screen HUD.
 - In-game button remapping.
 
