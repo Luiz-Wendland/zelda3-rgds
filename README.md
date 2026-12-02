@@ -48,6 +48,8 @@ Tested on the RG DS Plus running Banana OS. Other devices and firmware are curre
 
 ## Installation
 
+Download the prebuilt package from [Releases](https://github.com/Luiz-Wendland/zelda3-rgds/releases/latest). See the [changelog](CHANGELOG.md) for version-specific fixes.
+
 Requires a US SNES ROM of A Link to the Past. Game assets are generated locally on launch.
 
 No ROM or extracted game data is included.
