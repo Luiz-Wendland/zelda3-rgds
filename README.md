@@ -1,63 +1,99 @@
 <p align="center">
-  <img src="branding/icon.png" alt="Zelda3 RGDS" width="128" />
+  <img src="branding/icon.png" alt="Zelda3 RGDS icon" width="112" />
 </p>
 
 <h1 align="center">Zelda3 RGDS</h1>
 
+<p align="center">A native dual-screen reimplementation of The Legend of Zelda: A Link to the Past for the Anbernic RG DS Plus running Banana OS.</p>
+<p align="center"><em>Explore Hyrule on the top screen. Manage your gear, items and maps on the touchscreen below.</em></p>
+
 <p align="center">
-  A native dual-screen port of The Legend of Zelda: A Link to the Past for the Anbernic RG DS Plus running Banana OS.
+  <a href="#compatibility"><img src="branding/readme/device.svg" alt="RG DS Plus" /></a>
+  <img src="branding/readme/platform.svg" alt="Banana OS · ARM64" />
+  <img src="branding/readme/screens.svg" alt="Dual-screen" />
+  <a href="#license"><img src="branding/readme/license.svg" alt="MIT code" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Luiz-Wendland/zelda3-rgds/releases">Download</a> ·
-  <a href="docs/installation.md">Installation</a> ·
-  <a href="docs/controls.md">Controls</a> ·
-  <a href="docs/building.md">Building</a>
+  <a href="https://github.com/Luiz-Wendland/zelda3-rgds/releases/latest/download/zelda3-rgds-prebuilt.zip"><img src="branding/readme/download.svg" alt="Download the latest prebuilt ZIP" width="218" /></a>
+  <a href="docs/installation.md"><img src="branding/readme/install.svg" alt="Installation guide" width="218" /></a>
+  <a href="docs/controls.md"><img src="branding/readme/controls.svg" alt="Controls guide" width="218" /></a>
 </p>
+
+<p align="center">
+  <a href="https://github.com/Luiz-Wendland/zelda3-rgds/releases">Releases</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="docs/building.md">Building</a> ·
+  <a href="https://github.com/Luiz-Wendland/zelda3-rgds/issues">Report an issue</a>
+</p>
+
+| Upper screen — Gameplay | Lower screen — Overworld map |
+| :---: | :---: |
+| ![A Link to the Past gameplay on the upper display](docs/screenshots/gameplay.png) | ![Interactive overworld map on the lower display](docs/screenshots/map.png) |
+
+<p align="center"><sub>Both displays were captured together on an RG DS Plus running Banana OS.</sub></p>
+
+Built on the original [Zelda3 reimplementation](https://github.com/snesrev/zelda3), the [dual-screen Android/Linux adaptation](https://github.com/samyost1/zelda3-android) and the original RG DS port by `u/Haseoweasel`.
 
 ## Features
 
-- Dual-screen support.
-- Interactive overworld and dungeon maps.
-- Touchscreen inventory and item selection.
-- Equipment and progress tracking.
-- Integer-scaled UI.
-- 4:3 presentation with an optional CRT filter.
-- Toggleable top-screen HUD.
-- In-game button remapping.
+| **A dedicated second screen** | **Classic presentation** |
+| --- | --- |
+| Touch-friendly gear, inventory, overworld and dungeon map tabs. | 4:3 gameplay, integer-scaled interface, optional CRT filter and toggleable top-screen HUD. |
 
-| Gameplay (top screen) | Map (bottom screen) |
-| :---: | :---: |
-| ![Gameplay](docs/screenshots/gameplay.png) | ![Map](docs/screenshots/map.png) |
+| **Controls your way** | **Local game preparation** |
+| --- | --- |
+| In-game button remapping, Turbo, and saved custom bindings. | Generate the game asset file on launch using your own US SNES ROM. |
 
-Both screens were captured together on an RG DS Plus running Banana OS.
+## Download and installation
 
-## Screenshots
+| Banana OS · RG DS Plus | |
+| --- | --- |
+| **[Download zelda3-rgds-prebuilt.zip](https://github.com/Luiz-Wendland/zelda3-rgds/releases/latest/download/zelda3-rgds-prebuilt.zip)** | Prebuilt ARM64 package |
+| [SHA256SUMS](https://github.com/Luiz-Wendland/zelda3-rgds/releases/latest/download/SHA256SUMS) | Verify the ZIP checksum |
+| [Release notes and older versions](https://github.com/Luiz-Wendland/zelda3-rgds/releases) | Changes and previous builds |
 
-| Gear | Items | Dungeon |
-| :---: | :---: | :---: |
-| ![Gear](docs/screenshots/gear.png) | ![Items](docs/screenshots/items.png) | ![Dungeon](docs/screenshots/dungeon.png) |
+**Required:** your own legally obtained US SNES ROM of The Legend of Zelda: A Link to the Past.
 
-| Settings | Button remapping |
-| :---: | :---: |
-| ![Settings](docs/screenshots/settings.png) | ![Button remapping with Turbo on R2](docs/screenshots/remap.png) |
+1. Download and extract the prebuilt ZIP.
+2. Copy the launcher and game files into Banana OS Ports using the installation guide.
+3. Place the ROM at `/data/roms/ports/zelda3/rom/zelda3.sfc`.
+4. Launch **Zelda3** from the Ports menu.
+
+The launcher creates the asset file locally when needed. No compilation is required for the prebuilt package. No ROM download is provided.
+
+For exact file paths and update instructions, see the [installation guide](docs/installation.md). Keep your existing ROM, settings and saves when updating.
 
 ## Compatibility
 
-Tested on the RG DS Plus running Banana OS. Other devices and firmware are currently untested.
+Tested on the **Anbernic RG DS Plus running Banana OS**. The current release presents the game in its original 4:3 aspect ratio. The CRT filter is optional. Other devices and firmware have not been verified.
 
-## Installation
+## Screenshots
 
-Download the prebuilt package from [Releases](https://github.com/Luiz-Wendland/zelda3-rgds/releases/latest). See the [changelog](CHANGELOG.md) for version-specific fixes.
+| Gear | Items | Dungeon map |
+| :---: | :---: | :---: |
+| ![Equipment and progress](docs/screenshots/gear.png) | ![Touch inventory](docs/screenshots/items.png) | ![Dungeon floor map](docs/screenshots/dungeon.png) |
 
-Requires a US SNES ROM of A Link to the Past. Game assets are generated locally on launch.
+| Settings | Button remapping |
+| :---: | :---: |
+| ![Display settings](docs/screenshots/settings.png) | ![Button remapping and Turbo](docs/screenshots/remap.png) |
 
-No ROM or extracted game data is included.
+[View all device captures](docs/screenshots/).
 
-See the [installation guide](docs/installation.md) for instructions.
+## Development
+
+See the [source build guide](docs/building.md) for the ARM64 SDK and packaging commands. [Contributing](CONTRIBUTING.md) describes how to report problems and submit changes.
 
 ## Credits
 
 - [`snesrev/zelda3`](https://github.com/snesrev/zelda3) — original reimplementation.
 - [`samyost1/zelda3-android`](https://github.com/samyost1/zelda3-android) — dual-screen implementation (`dual-screen`, commit `4c9aeb8`).
 - `u/Haseoweasel` (`r/rgds`) — original RG DS port.
+
+Additional attribution and full notices: [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## License
+
+The repository's original project-code grant is [MIT](LICENSE). Upstream and third-party components retain their respective terms, including the GPL-2.0-or-later CRT shader and Opus. See [third-party notices](THIRD_PARTY_NOTICES.md) for exact attribution, license files and remaining provenance questions.
+
+The Legend of Zelda: A Link to the Past belongs to Nintendo. This is an unofficial fan project, not affiliated with Nintendo or Anbernic. Game content, artwork and trademarks are not licensed by the port's code license. See the notices for component and artwork provenance.

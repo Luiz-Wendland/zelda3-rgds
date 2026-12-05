@@ -30,6 +30,8 @@ files = [
     (package / "shaders/zfast-crt.glslp", "zfast-crt.glslp"),
     (package / "shaders/zfast_crt.glsl", "zfast_crt.glsl"),
     (root / "LICENSE", "LICENSE"),
+    (root / "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
+    (root / "docs/licenses/zelda3-upstream.txt", "licenses/Zelda3-upstream.txt"),
     (root / "source/third_party/opus-1.3.1-stripped/COPYING", "licenses/Opus.txt"),
     (package / "licenses/GPL-2.0.txt", "licenses/GPL-2.0.txt"),
 ]
