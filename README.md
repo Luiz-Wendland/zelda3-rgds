@@ -4,7 +4,7 @@
 
 <h1 align="center">Zelda3 RGDS</h1>
 
-<p align="center">A native dual-screen reimplementation of The Legend of Zelda: A Link to the Past for the Anbernic RG DS Plus running Banana OS.</p>
+<p align="center">A native dual-screen reimplementation of The Legend of Zelda: A Link to the Past for the Anbernic RG DS Plus and original RG DS (experimental) running Banana OS.</p>
 <p align="center"><em>Explore Hyrule on the top screen. Manage your gear, items and maps on the touchscreen below.</em></p>
 
 <p align="center">
@@ -66,7 +66,7 @@ For exact file paths and update instructions, see the [installation guide](docs/
 
 ## Compatibility
 
-Tested on the **Anbernic RG DS Plus running Banana OS**. The current release presents the game in its original 4:3 aspect ratio. The CRT filter is optional. Other devices and firmware have not been verified.
+Tested on the **Anbernic RG DS Plus running Banana OS**. The current release presents the game in its original 4:3 aspect ratio. The CRT filter is optional. Original **RG DS (640×480 per panel)** support is experimental and unverified on hardware. Use the same Banana OS ZIP.
 
 ## Screenshots
 

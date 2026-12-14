@@ -2,7 +2,9 @@
 
 Requires a US `zelda3.sfc` ROM of *The Legend of Zelda: A Link to the Past*. Game assets are generated locally on launch. No ROM or extracted game data is included.
 
-## Prebuilt Release (Anbernic RG DS Plus / Banana OS)
+## Prebuilt Release (Anbernic RG DS Plus and original RG DS / Banana OS)
+
+**Original RG DS (experimental, unverified on hardware).** Use the same package and folder layout. The lower screen uses 2× sprites at 640×480. Check that the inventory fits and taps select the correct items.
 
 1. Download `zelda3-rgds-prebuilt.zip` from [Releases](https://github.com/Luiz-Wendland/zelda3-rgds/releases) and extract it.
 2. Copy `Zelda3.sh` to `/data/roms/ports/Zelda3.sh`.
