@@ -82,7 +82,7 @@ Tested on the **Anbernic RG DS Plus running Banana OS**. The current release pre
 
 ## Development
 
-See the [source build guide](docs/building.md) for the ARM64 SDK and packaging commands. [Contributing](CONTRIBUTING.md) describes how to report problems and submit changes. The host panel geometry test runs in CI on every push and pull request; it does not replace testing on real hardware.
+See the [source build guide](docs/building.md) for the ARM64 SDK and packaging commands. [Contributing](CONTRIBUTING.md) describes how to report problems and submit changes. The host panel geometry test in tests/panel_geometry.py does not replace testing on real hardware.
 
 ## Credits
 
