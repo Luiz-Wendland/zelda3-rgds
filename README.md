@@ -66,7 +66,7 @@ For exact file paths and update instructions, see the [installation guide](docs/
 
 ## Compatibility
 
-Tested on the **Anbernic RG DS Plus running Banana OS**. The current release presents the game in its original 4:3 aspect ratio. The CRT filter is optional. Original **RG DS (640×480 per panel)** support is experimental and unverified on hardware. Use the same Banana OS ZIP.
+Tested on the **Anbernic RG DS Plus running Banana OS**. The current release presents the game in its original 4:3 aspect ratio. The CRT filter is optional. Original **RG DS (640×480 per panel)** support is experimental and unverified on hardware. Use the same Banana OS ZIP. Newer Banana OS releases still need a proper retest on the Plus.
 
 ## Screenshots
 
@@ -82,7 +82,7 @@ Tested on the **Anbernic RG DS Plus running Banana OS**. The current release pre
 
 ## Development
 
-See the [source build guide](docs/building.md) for the ARM64 SDK and packaging commands. [Contributing](CONTRIBUTING.md) describes how to report problems and submit changes.
+See the [source build guide](docs/building.md) for the ARM64 SDK and packaging commands. [Contributing](CONTRIBUTING.md) describes how to report problems and submit changes. The host panel geometry test runs in CI on every push and pull request; it does not replace testing on real hardware.
 
 ## Credits
 
