@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDK_DIR="${SDK_DIR:-${SDK:-/home/luiz/dev/banana-native-ports/build}}"
+SDK_DIR="${SDK_DIR:-${SDK:-${BANANA_NATIVE_PORTS_BUILD:-$HOME/dev/banana-native-ports/build}}}"
 CC="${CC:-$SDK_DIR/bootlin/bin/aarch64-linux-gcc}"
 OUT_DIR="${OUT_DIR:-$SCRIPT_DIR/build}"
 

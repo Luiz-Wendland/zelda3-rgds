@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - `aarch64-linux-gcc` cross-compiler
-- Banana OS SDL2 SDK headers and `libSDL2-2.0.so.0` (defaults to `/home/luiz/dev/banana-native-ports/build`)
+- Banana OS SDL2 SDK headers and `libSDL2-2.0.so.0` (defaults to `$HOME/dev/banana-native-ports/build`; override with `SDK_DIR` or `BANANA_NATIVE_PORTS_BUILD`)
 
 ## Build
 

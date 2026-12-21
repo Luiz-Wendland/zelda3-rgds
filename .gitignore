@@ -6,3 +6,6 @@ source/build/
 *.smc
 *.srm
 zelda3_assets.dat
+zelda3-rgds-prebuilt.zip
+__pycache__/
+*.py[cod]
