@@ -587,6 +587,7 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
+  g_config.ignore_aspect_ratio = true;  // default to filling the 4:3 panel (CRT aspect ratio)
 
   if (!filename && ParseOneConfigFile("zelda3.user.ini", 0)) {
     g_config_filename = "zelda3.user.ini";
