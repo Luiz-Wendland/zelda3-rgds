@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.2 (2026-12-29) — handover independence
+
+- Self-contained build documented: sources here plus a public AArch64 cross toolchain with Banana OS SDL2 headers (`SDK_DIR`); no private repositories required.
+- Default `ignore_aspect_ratio` to true for the 4:3 panel.
+- CI added: panel geometry host test and shell script syntax checks.
+- Retested on RG DS Plus on 2026-12-29.
+
 ## v1.0.1 (2026-11-29)
 
 - Use the 4:3 game view on the RG DS Plus. The widescreen setting has been removed, and legacy aspect-ratio overrides are ignored.

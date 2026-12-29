@@ -66,7 +66,7 @@ For exact file paths and update instructions, see the [installation guide](docs/
 
 ## Compatibility
 
-Tested on the **Anbernic RG DS Plus running Banana OS**. The current release presents the game in its original 4:3 aspect ratio. The CRT filter is optional. Original **RG DS (640×480 per panel)** support is experimental and unverified on hardware. Use the same Banana OS ZIP. Newer Banana OS releases still need a proper retest on the Plus.
+Tested on the **Anbernic RG DS Plus running Banana OS** (retested on the Plus on 2026-12-29 after the independence cleanup). The current release presents the game in its original 4:3 aspect ratio. The CRT filter is optional. Original **RG DS (640×480 per panel)** support is experimental and unverified on hardware. Use the same Banana OS ZIP. 
 
 ## Screenshots
 
