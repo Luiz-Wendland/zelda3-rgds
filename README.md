@@ -82,7 +82,11 @@ Tested on the **Anbernic RG DS Plus running Banana OS**. The current release pre
 
 ## Development
 
-See the [source build guide](docs/building.md) for the ARM64 SDK and packaging commands. [Contributing](CONTRIBUTING.md) describes how to report problems and submit changes. The host panel geometry test in tests/panel_geometry.py does not replace testing on real hardware.
+### Build inputs and independence
+
+This repository is self-contained for maintenance. A build uses only the sources here plus an AArch64 cross toolchain with Banana OS SDL2 headers (`SDK_DIR`). No private repository, submodule, sibling checkout or pre-generated file is required. The private `rgds64` and `dobra-rgds` projects are not used, so ownership can be transferred without them. The game reads a player-supplied ROM at runtime, never at build time.
+
+See the [source build guide](docs/building.md) for the ARM64 toolchain and packaging commands. The toolchain and SDL2 come from public sources (distro cross packages or the Bootlin release, and SDL2 2.32.x); no private or machine-specific SDK is required. [Contributing](CONTRIBUTING.md) describes how to report problems and submit changes. The host panel geometry test in tests/panel_geometry.py does not replace testing on real hardware.
 
 ## Credits
 

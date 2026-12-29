@@ -2,8 +2,18 @@
 
 ## Prerequisites
 
-- `aarch64-linux-gcc` cross-compiler
-- Banana OS SDL2 SDK headers and `libSDL2-2.0.so.0` (defaults to `$HOME/dev/banana-native-ports/build`; override with `SDK_DIR` or `BANANA_NATIVE_PORTS_BUILD`)
+Both dependencies are public. Nothing private or machine-specific is required.
+
+- An AArch64 Linux C compiler. Either the distro cross compiler (`gcc-aarch64-linux-gnu` on Debian/Ubuntu and Arch) or the public Bootlin release `aarch64--glibc--stable-2025.08-1` from <https://toolchains.bootlin.com/>. `source/BUILD.sh` looks for `$SDK_DIR/bootlin/bin/aarch64-linux-gcc`; `CC=/path/to/compiler` overrides it.
+- SDL2 headers and an AArch64 `libSDL2-2.0.so.0`. Either the distro packages (`libsdl2-dev` plus the arm64 runtime package) or SDL2 built from the public source at <https://www.libsdl.org/release/> (2.32.x). `source/BUILD.sh` expects the headers in `$SDK_DIR/sdl-sdk/headers/include` and the library in `$SDK_DIR/sdl-sdk/runtime/usr/lib`.
+
+`SDK_DIR` is required unless you happen to use the original maintainer layout (`$HOME/dev/banana-native-ports/build`, `SDK` or `BANANA_NATIVE_PORTS_BUILD`). The required layout is:
+
+```
+$SDK_DIR/bootlin/bin/aarch64-linux-gcc     (or pass CC)
+$SDK_DIR/sdl-sdk/headers/include/SDL.h
+$SDK_DIR/sdl-sdk/runtime/usr/lib/libSDL2-2.0.so.0
+```
 
 ## Build
 
